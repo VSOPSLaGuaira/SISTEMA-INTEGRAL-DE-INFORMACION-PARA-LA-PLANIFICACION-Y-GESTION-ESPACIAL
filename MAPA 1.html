@@ -1,0 +1,2269 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8">
+        <meta http-equiv="X-UA-Compatible" content="IE=edge">
+        <meta name="viewport" content="initial-scale=1,user-scalable=no,maximum-scale=1,width=device-width">
+        <meta name="mobile-web-app-capable" content="yes">
+        <meta name="apple-mobile-web-app-capable" content="yes">
+        <link rel="stylesheet" href="css/leaflet.css">
+        <link rel="stylesheet" href="css/L.Control.Layers.Tree.css">
+        <link rel="stylesheet" href="css/L.Control.Locate.min.css">
+        <link rel="stylesheet" href="css/qgis2web.css">
+        <link rel="stylesheet" href="css/fontawesome-all.min.css">
+        <link rel="stylesheet" href="css/leaflet.photon.css">
+        <link rel="stylesheet" href="css/leaflet-measure.css">
+        <style>
+        html, body, #map {
+            width: 100%;
+            height: 100%;
+            padding: 0;
+            margin: 0;
+        }
+        </style>
+        <title>SISTEMA INTEGRAL PARA LA GESTIÓN Y ORDENAMIENTO DEL TERRITORIO</title>
+    </head>
+    <body>
+        <div id="map">
+        </div>
+        <script src="js/qgis2web_expressions.js"></script>
+        <script src="js/leaflet.js"></script>
+        <script src="js/L.Control.Layers.Tree.min.js"></script>
+        <script src="js/L.Control.Locate.min.js"></script>
+        <script src="js/leaflet.rotatedMarker.js"></script>
+        <script src="js/leaflet.pattern.js"></script>
+        <script src="js/leaflet-hash.js"></script>
+        <script src="js/Autolinker.min.js"></script>
+        <script src="js/rbush.min.js"></script>
+        <script src="js/labelgun.min.js"></script>
+        <script src="js/labels.js"></script>
+        <script src="js/leaflet.photon.js"></script>
+        <script src="js/leaflet-measure.js"></script>
+        <script src="data/Formacionesgeolgicas_1.js"></script>
+        <script src="data/Susceptibilidadamovimientosdemasa_2.js"></script>
+        <script src="data/Susceptibilidadaflujostorrenciales_3.js"></script>
+        <script src="data/Intensidadesmximasestimadas_4.js"></script>
+        <script src="data/PatrimonioConstruido_5.js"></script>
+        <script src="data/EscuelasInspeccionadasLaGuaira_6.js"></script>
+        <script src="data/Usosdelsuelo_7.js"></script>
+        <script src="data/Ubicaciondelaspresas_8.js"></script>
+        <script src="data/Lmitescuencas_9.js"></script>
+        <script src="data/ParroquiasdelestadoLaGuaira_10.js"></script>
+        <script>
+        var map = L.map('map', {
+            zoomControl:false, maxZoom:28, minZoom:1
+        })
+        var hash = new L.Hash(map);
+        map.attributionControl.setPrefix('<a href="https://github.com/qgis2web/qgis2web" target="_blank">qgis2web</a> &middot; <a href="https://leafletjs.com" title="A JS library for interactive maps">Leaflet</a> &middot; <a href="https://qgis.org">QGIS</a>');
+        var autolinker = new Autolinker({truncate: {length: 30, location: 'smart'}});
+        // remove popup's row if "visible-with-data"
+        function removeEmptyRowsFromPopupContent(content, feature) {
+         var tempDiv = document.createElement('div');
+         tempDiv.innerHTML = content;
+         var rows = tempDiv.querySelectorAll('tr');
+         for (var i = 0; i < rows.length; i++) {
+             var td = rows[i].querySelector('td.visible-with-data');
+             var key = td ? td.id : '';
+             if (td && td.classList.contains('visible-with-data') && feature.properties[key] == null) {
+                 rows[i].parentNode.removeChild(rows[i]);
+             }
+         }
+         return tempDiv.innerHTML;
+        }
+        // modify popup if contains media
+        function addClassToPopupIfMedia(content, popup) {
+            var tempDiv = document.createElement('div');
+            tempDiv.innerHTML = content;
+            var imgTd = tempDiv.querySelector('td img');
+            if (imgTd) {
+                var src = imgTd.getAttribute('src');
+                if (/\.(jpg|jpeg|png|gif|bmp|webp|avif)$/i.test(src)) {
+                    popup._contentNode.classList.add('media');
+                    var img = popup._contentNode.querySelector('td img');
+                    if (img) {
+                        // If already loaded (cache), update immediately
+                        if (img.complete && img.naturalHeight > 0) {
+                            popup.update();
+                        } else {
+                            img.addEventListener('load', function() {
+                                popup.update();
+                            });
+                            img.addEventListener('error', function() {
+                                popup.update();
+                            });
+                        }
+                    }
+                } else if (/\.(mp3|wav|ogg|aac)$/i.test(src)) {
+                    var audio = document.createElement('audio');
+                    audio.controls = true;
+                    audio.src = src;
+                    imgTd.parentNode.replaceChild(audio, imgTd);
+                    popup._contentNode.classList.add('media');
+                    setTimeout(function() {
+                        popup.setContent(tempDiv.innerHTML);
+                        popup.update();
+                    }, 10);
+                } else if (/\.(mp4|webm|ogg|mov)$/i.test(src)) {
+                    var video = document.createElement('video');
+                    video.controls = true;
+                    video.src = src;
+                    video.style.width = "400px";
+                    video.style.height = "300px";
+                    video.style.maxHeight = "60vh";
+                    video.style.maxWidth = "60vw";
+                    imgTd.parentNode.replaceChild(video, imgTd);
+                    popup._contentNode.classList.add('media');
+                    // Aggiorna il popup quando il video carica i metadati
+                    video.addEventListener('loadedmetadata', function() {
+                        popup.update();
+                    });
+                    setTimeout(function() {
+                        popup.setContent(tempDiv.innerHTML);
+                        popup.update();
+                    }, 10);
+                } else {
+                    popup._contentNode.classList.remove('media');
+                }
+            } else {
+                popup._contentNode.classList.remove('media');
+            }
+        }
+        var zoomControl = L.control.zoom({
+            position: 'topleft'
+        }).addTo(map);
+        L.control.locate({locateOptions: {maxZoom: 19}}).addTo(map);
+        var measureControl = new L.Control.Measure({
+            position: 'topleft',
+            primaryLengthUnit: 'meters',
+            secondaryLengthUnit: 'kilometers',
+            primaryAreaUnit: 'sqmeters',
+            secondaryAreaUnit: 'hectares'
+        });
+        measureControl.addTo(map);
+        document.getElementsByClassName('leaflet-control-measure-toggle')[0].innerHTML = '';
+        document.getElementsByClassName('leaflet-control-measure-toggle')[0].className += ' fas fa-ruler';
+        var bounds_group = new L.featureGroup([]);
+        function setBounds() {
+            if (bounds_group.getLayers().length) {
+                map.fitBounds(bounds_group.getBounds());
+            }
+        }
+        map.createPane('pane_SRITOPO_0');
+        map.getPane('pane_SRITOPO_0').style.zIndex = 400;
+        var layer_SRITOPO_0 = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}', {
+            pane: 'pane_SRITOPO_0',
+            opacity: 1.0,
+            attribution: '',
+            minZoom: 1,
+            maxZoom: 28,
+            minNativeZoom: 0,
+            maxNativeZoom: 18
+        });
+        layer_SRITOPO_0;
+        map.addLayer(layer_SRITOPO_0);
+        function pop_Formacionesgeolgicas_1(feature, layer) {
+            var popupContent = '<table>\
+                    <tr>\
+                        <th scope="row">LITODEMOS</th>\
+                        <td>' + (feature.properties['LITODEMOS'] !== null ? autolinker.link(String(feature.properties['LITODEMOS']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <th scope="row">ASOCIACION</th>\
+                        <td>' + (feature.properties['ASOCIACION'] !== null ? autolinker.link(String(feature.properties['ASOCIACION']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <th scope="row">EDAD</th>\
+                        <td>' + (feature.properties['EDAD'] !== null ? autolinker.link(String(feature.properties['EDAD']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <th scope="row">TIPOROCA</th>\
+                        <td>' + (feature.properties['TIPOROCA'] !== null ? autolinker.link(String(feature.properties['TIPOROCA']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <th scope="row">COD_ESTADO</th>\
+                        <td>' + (feature.properties['COD_ESTADO'] !== null ? autolinker.link(String(feature.properties['COD_ESTADO']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <th scope="row">sup km2</th>\
+                        <td>' + (feature.properties['sup km2'] !== null ? autolinker.link(String(feature.properties['sup km2']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                </table>';
+            var content = removeEmptyRowsFromPopupContent(popupContent, feature);
+			layer.on('popupopen', function(e) {
+				addClassToPopupIfMedia(content, e.popup);
+			});
+			layer.bindPopup(content, { maxHeight: 400 });
+        }
+
+        function style_Formacionesgeolgicas_1_0(feature) {
+            switch(String(feature.properties['LITODEMOS'])) {
+                case 'Aluvión':
+                    return {
+                pane: 'pane_Formacionesgeolgicas_1',
+                stroke: false, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(120,21,233,1.0)',
+                interactive: true,
+            }
+                    break;
+                case 'Aluvión fluvial antiguo':
+                    return {
+                pane: 'pane_Formacionesgeolgicas_1',
+                stroke: false, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(228,76,175,1.0)',
+                interactive: true,
+            }
+                    break;
+                case 'Anfibolita de Nirgua':
+                    return {
+                pane: 'pane_Formacionesgeolgicas_1',
+                stroke: false, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(28,25,211,1.0)',
+                interactive: true,
+            }
+                    break;
+                case 'Asociación Metamórfica Avila':
+                    return {
+                pane: 'pane_Formacionesgeolgicas_1',
+                stroke: false, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(34,231,84,1.0)',
+                interactive: true,
+            }
+                    break;
+                case 'Augengneis de Peña de Mora':
+                    return {
+                pane: 'pane_Formacionesgeolgicas_1',
+                stroke: false, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(61,228,19,1.0)',
+                interactive: true,
+            }
+                    break;
+                case 'Complejo San Julián':
+                    return {
+                pane: 'pane_Formacionesgeolgicas_1',
+                stroke: false, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(90,215,175,1.0)',
+                interactive: true,
+            }
+                    break;
+                case 'Esquistos de Las Brisas':
+                    return {
+                pane: 'pane_Formacionesgeolgicas_1',
+                stroke: false, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(114,226,116,1.0)',
+                interactive: true,
+            }
+                    break;
+                case 'Esquistos de Las Mercedes':
+                    return {
+                pane: 'pane_Formacionesgeolgicas_1',
+                stroke: false, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(112,150,200,1.0)',
+                interactive: true,
+            }
+                    break;
+                case 'Esquistos de Tacagua':
+                    return {
+                pane: 'pane_Formacionesgeolgicas_1',
+                stroke: false, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(181,117,211,1.0)',
+                interactive: true,
+            }
+                    break;
+                case 'Formación Guatire':
+                    return {
+                pane: 'pane_Formacionesgeolgicas_1',
+                stroke: false, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(231,86,149,1.0)',
+                interactive: true,
+            }
+                    break;
+                case 'Formación La Playita':
+                    return {
+                pane: 'pane_Formacionesgeolgicas_1',
+                stroke: false, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(209,200,97,1.0)',
+                interactive: true,
+            }
+                    break;
+                case 'Formación La Sabana':
+                    return {
+                pane: 'pane_Formacionesgeolgicas_1',
+                stroke: false, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(240,107,66,1.0)',
+                interactive: true,
+            }
+                    break;
+                case 'Gneis de la Colonia Tovar':
+                    return {
+                pane: 'pane_Formacionesgeolgicas_1',
+                stroke: false, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(84,225,150,1.0)',
+                interactive: true,
+            }
+                    break;
+                case 'Grupo Cabo Blanco':
+                    return {
+                pane: 'pane_Formacionesgeolgicas_1',
+                stroke: false, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(41,183,205,1.0)',
+                interactive: true,
+            }
+                    break;
+                case 'Mármol de Antímano':
+                    return {
+                pane: 'pane_Formacionesgeolgicas_1',
+                stroke: false, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(220,51,88,1.0)',
+                interactive: true,
+            }
+                    break;
+                case 'Mármol de Los Colorados':
+                    return {
+                pane: 'pane_Formacionesgeolgicas_1',
+                stroke: false, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(100,217,205,1.0)',
+                interactive: true,
+            }
+                    break;
+                case 'Mármol de Zenda':
+                    return {
+                pane: 'pane_Formacionesgeolgicas_1',
+                stroke: false, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(67,101,240,1.0)',
+                interactive: true,
+            }
+                    break;
+                case 'Meta-Diorita de Todasana':
+                    return {
+                pane: 'pane_Formacionesgeolgicas_1',
+                stroke: false, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(207,28,227,1.0)',
+                interactive: true,
+            }
+                    break;
+                case 'Meta-Granito de Naiguatá':
+                    return {
+                pane: 'pane_Formacionesgeolgicas_1',
+                stroke: false, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(91,51,223,1.0)',
+                interactive: true,
+            }
+                    break;
+                case 'Meta-Igneas de Tócome':
+                    return {
+                pane: 'pane_Formacionesgeolgicas_1',
+                stroke: false, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(83,184,238,1.0)',
+                interactive: true,
+            }
+                    break;
+                case 'Meta-Tonalita de Caruao':
+                    return {
+                pane: 'pane_Formacionesgeolgicas_1',
+                stroke: false, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(190,202,113,1.0)',
+                interactive: true,
+            }
+                    break;
+                case 'Metagranito':
+                    return {
+                pane: 'pane_Formacionesgeolgicas_1',
+                stroke: false, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(225,87,209,1.0)',
+                interactive: true,
+            }
+                    break;
+                case 'Serpentinita':
+                    return {
+                pane: 'pane_Formacionesgeolgicas_1',
+                stroke: false, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(228,116,18,1.0)',
+                interactive: true,
+            }
+                    break;
+                case 'Super Asociación Metamórfica de la Cordillera de la Costa':
+                    return {
+                pane: 'pane_Formacionesgeolgicas_1',
+                stroke: false, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(221,117,115,1.0)',
+                interactive: true,
+            }
+                    break;
+                case 'Terrazas':
+                    return {
+                pane: 'pane_Formacionesgeolgicas_1',
+                stroke: false, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(168,225,64,1.0)',
+                interactive: true,
+            }
+                    break;
+                case 'Unidad Feldespática':
+                    return {
+                pane: 'pane_Formacionesgeolgicas_1',
+                stroke: false, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(228,176,55,1.0)',
+                interactive: true,
+            }
+                    break;
+            }
+        }
+        map.createPane('pane_Formacionesgeolgicas_1');
+        map.getPane('pane_Formacionesgeolgicas_1').style.zIndex = 401;
+        map.getPane('pane_Formacionesgeolgicas_1').style['mix-blend-mode'] = 'normal';
+        var layer_Formacionesgeolgicas_1 = new L.geoJson(json_Formacionesgeolgicas_1, {
+            attribution: '',
+            interactive: true,
+            dataVar: 'json_Formacionesgeolgicas_1',
+            layerName: 'layer_Formacionesgeolgicas_1',
+            pane: 'pane_Formacionesgeolgicas_1',
+            onEachFeature: pop_Formacionesgeolgicas_1,
+            style: style_Formacionesgeolgicas_1_0,
+        });
+        bounds_group.addLayer(layer_Formacionesgeolgicas_1);
+        map.addLayer(layer_Formacionesgeolgicas_1);
+        function pop_Susceptibilidadamovimientosdemasa_2(feature, layer) {
+            var popupContent = '<table>\
+                </table>';
+            var content = removeEmptyRowsFromPopupContent(popupContent, feature);
+			layer.on('popupopen', function(e) {
+				addClassToPopupIfMedia(content, e.popup);
+			});
+			layer.bindPopup(content, { maxHeight: 400 });
+        }
+
+        function style_Susceptibilidadamovimientosdemasa_2_0(feature) {
+            switch(String(feature.properties['Sucep_MM'])) {
+                case 'Baja':
+                    return {
+                pane: 'pane_Susceptibilidadamovimientosdemasa_2',
+                stroke: false, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(81,255,70,1.0)',
+                interactive: true,
+            }
+                    break;
+                case 'Media':
+                    return {
+                pane: 'pane_Susceptibilidadamovimientosdemasa_2',
+                stroke: false, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(251,248,68,1.0)',
+                interactive: true,
+            }
+                    break;
+                case 'Alta':
+                    return {
+                pane: 'pane_Susceptibilidadamovimientosdemasa_2',
+                stroke: false, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(228,4,4,1.0)',
+                interactive: true,
+            }
+                    break;
+            }
+        }
+        map.createPane('pane_Susceptibilidadamovimientosdemasa_2');
+        map.getPane('pane_Susceptibilidadamovimientosdemasa_2').style.zIndex = 402;
+        map.getPane('pane_Susceptibilidadamovimientosdemasa_2').style['mix-blend-mode'] = 'normal';
+        var layer_Susceptibilidadamovimientosdemasa_2 = new L.geoJson(json_Susceptibilidadamovimientosdemasa_2, {
+            attribution: '',
+            interactive: true,
+            dataVar: 'json_Susceptibilidadamovimientosdemasa_2',
+            layerName: 'layer_Susceptibilidadamovimientosdemasa_2',
+            pane: 'pane_Susceptibilidadamovimientosdemasa_2',
+            onEachFeature: pop_Susceptibilidadamovimientosdemasa_2,
+            style: style_Susceptibilidadamovimientosdemasa_2_0,
+        });
+        bounds_group.addLayer(layer_Susceptibilidadamovimientosdemasa_2);
+        map.addLayer(layer_Susceptibilidadamovimientosdemasa_2);
+        function pop_Susceptibilidadaflujostorrenciales_3(feature, layer) {
+            var popupContent = '<table>\
+                </table>';
+            var content = removeEmptyRowsFromPopupContent(popupContent, feature);
+			layer.on('popupopen', function(e) {
+				addClassToPopupIfMedia(content, e.popup);
+			});
+			layer.bindPopup(content, { maxHeight: 400 });
+        }
+
+        function style_Susceptibilidadaflujostorrenciales_3_0(feature) {
+            switch(String(feature.properties['FLUJO'])) {
+                case 'Baja':
+                    return {
+                pane: 'pane_Susceptibilidadaflujostorrenciales_3',
+                stroke: false, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(119,236,98,1.0)',
+                interactive: true,
+            }
+                    break;
+                case 'Media':
+                    return {
+                pane: 'pane_Susceptibilidadaflujostorrenciales_3',
+                stroke: false, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(251,248,68,1.0)',
+                interactive: true,
+            }
+                    break;
+                case 'Alta':
+                    return {
+                pane: 'pane_Susceptibilidadaflujostorrenciales_3',
+                stroke: false, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(234,0,0,1.0)',
+                interactive: true,
+            }
+                    break;
+            }
+        }
+        map.createPane('pane_Susceptibilidadaflujostorrenciales_3');
+        map.getPane('pane_Susceptibilidadaflujostorrenciales_3').style.zIndex = 403;
+        map.getPane('pane_Susceptibilidadaflujostorrenciales_3').style['mix-blend-mode'] = 'normal';
+        var layer_Susceptibilidadaflujostorrenciales_3 = new L.geoJson(json_Susceptibilidadaflujostorrenciales_3, {
+            attribution: '',
+            interactive: true,
+            dataVar: 'json_Susceptibilidadaflujostorrenciales_3',
+            layerName: 'layer_Susceptibilidadaflujostorrenciales_3',
+            pane: 'pane_Susceptibilidadaflujostorrenciales_3',
+            onEachFeature: pop_Susceptibilidadaflujostorrenciales_3,
+            style: style_Susceptibilidadaflujostorrenciales_3_0,
+        });
+        bounds_group.addLayer(layer_Susceptibilidadaflujostorrenciales_3);
+        map.addLayer(layer_Susceptibilidadaflujostorrenciales_3);
+        function pop_Intensidadesmximasestimadas_4(feature, layer) {
+            var popupContent = '<table>\
+                    <tr>\
+                        <th scope="row">ID</th>\
+                        <td>' + (feature.properties['ID'] !== null ? autolinker.link(String(feature.properties['ID']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <th scope="row">Mercalli_M</th>\
+                        <td>' + (feature.properties['Mercalli_M'] !== null ? autolinker.link(String(feature.properties['Mercalli_M']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <th scope="row">Fuente</th>\
+                        <td>' + (feature.properties['Fuente'] !== null ? autolinker.link(String(feature.properties['Fuente']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <th scope="row">Temblor</th>\
+                        <td>' + (feature.properties['Temblor'] !== null ? autolinker.link(String(feature.properties['Temblor']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <th scope="row">Descripcio</th>\
+                        <td>' + (feature.properties['Descripcio'] !== null ? autolinker.link(String(feature.properties['Descripcio']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                </table>';
+            var content = removeEmptyRowsFromPopupContent(popupContent, feature);
+			layer.on('popupopen', function(e) {
+				addClassToPopupIfMedia(content, e.popup);
+			});
+			layer.bindPopup(content, { maxHeight: 400 });
+        }
+
+        function style_Intensidadesmximasestimadas_4_0(feature) {
+            switch(String(feature.properties['Mercalli_M'])) {
+                case 'VII':
+                    return {
+                pane: 'pane_Intensidadesmximasestimadas_4',
+                opacity: 1,
+                color: 'rgba(35,35,35,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1.0, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(255,127,0,1.0)',
+                interactive: true,
+            }
+                    break;
+                case 'VIII':
+                    return {
+                pane: 'pane_Intensidadesmximasestimadas_4',
+                opacity: 1,
+                color: 'rgba(35,35,35,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1.0, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(203,68,106,1.0)',
+                interactive: true,
+            }
+                    break;
+                case 'IX':
+                    return {
+                pane: 'pane_Intensidadesmximasestimadas_4',
+                opacity: 1,
+                color: 'rgba(35,35,35,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1.0, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(103,0,0,1.0)',
+                interactive: true,
+            }
+                    break;
+            }
+        }
+        map.createPane('pane_Intensidadesmximasestimadas_4');
+        map.getPane('pane_Intensidadesmximasestimadas_4').style.zIndex = 404;
+        map.getPane('pane_Intensidadesmximasestimadas_4').style['mix-blend-mode'] = 'normal';
+        var layer_Intensidadesmximasestimadas_4 = new L.geoJson(json_Intensidadesmximasestimadas_4, {
+            attribution: '',
+            interactive: true,
+            dataVar: 'json_Intensidadesmximasestimadas_4',
+            layerName: 'layer_Intensidadesmximasestimadas_4',
+            pane: 'pane_Intensidadesmximasestimadas_4',
+            onEachFeature: pop_Intensidadesmximasestimadas_4,
+            style: style_Intensidadesmximasestimadas_4_0,
+        });
+        bounds_group.addLayer(layer_Intensidadesmximasestimadas_4);
+        map.addLayer(layer_Intensidadesmximasestimadas_4);
+        function pop_PatrimonioConstruido_5(feature, layer) {
+            var popupContent = '<table>\
+                    <tr>\
+                        <th scope="row">Nombre</th>\
+                        <td>' + (feature.properties['Nombre'] !== null ? autolinker.link(String(feature.properties['Nombre']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <th scope="row">Ubicación</th>\
+                        <td>' + (feature.properties['Ubicación'] !== null ? autolinker.link(String(feature.properties['Ubicación']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <th scope="row">Parroquia</th>\
+                        <td>' + (feature.properties['Parroquia'] !== null ? autolinker.link(String(feature.properties['Parroquia']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <th scope="row">Latitud</th>\
+                        <td>' + (feature.properties['Latitud'] !== null ? autolinker.link(String(feature.properties['Latitud']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <th scope="row">Longitud</th>\
+                        <td>' + (feature.properties['Longitud'] !== null ? autolinker.link(String(feature.properties['Longitud']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <th scope="row">Antecedentes</th>\
+                        <td>' + (feature.properties['Antecedentes'] !== null ? autolinker.link(String(feature.properties['Antecedentes']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <th scope="row">Situación Actual</th>\
+                        <td>' + (feature.properties['Situación Actual'] !== null ? autolinker.link(String(feature.properties['Situación Actual']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <th scope="row">Img</th>\
+                        <td>' + (feature.properties['Img'] !== null ? '<img src="images/' + String(feature.properties['Img']).replace(/[\\/:]/g, '_').trim().replace(/'/g, '\'').replace(/"/g, '&quot;') + '">' : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <th scope="row">Fuente</th>\
+                        <td>' + (feature.properties['Fuente'] !== null ? autolinker.link(String(feature.properties['Fuente']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                </table>';
+            var content = removeEmptyRowsFromPopupContent(popupContent, feature);
+			layer.on('popupopen', function(e) {
+				addClassToPopupIfMedia(content, e.popup);
+			});
+			layer.bindPopup(content, { maxHeight: 400 });
+        }
+
+        function style_PatrimonioConstruido_5_0() {
+            return {
+                pane: 'pane_PatrimonioConstruido_5',
+                radius: 4.0,
+                opacity: 1,
+                color: 'rgba(35,35,35,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1,
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(164,113,88,1.0)',
+                interactive: true,
+            }
+        }
+        map.createPane('pane_PatrimonioConstruido_5');
+        map.getPane('pane_PatrimonioConstruido_5').style.zIndex = 405;
+        map.getPane('pane_PatrimonioConstruido_5').style['mix-blend-mode'] = 'normal';
+        var layer_PatrimonioConstruido_5 = new L.geoJson(json_PatrimonioConstruido_5, {
+            attribution: '',
+            interactive: true,
+            dataVar: 'json_PatrimonioConstruido_5',
+            layerName: 'layer_PatrimonioConstruido_5',
+            pane: 'pane_PatrimonioConstruido_5',
+            onEachFeature: pop_PatrimonioConstruido_5,
+            pointToLayer: function (feature, latlng) {
+                var context = {
+                    feature: feature,
+                    variables: {}
+                };
+                return L.circleMarker(latlng, style_PatrimonioConstruido_5_0(feature));
+            },
+        });
+        bounds_group.addLayer(layer_PatrimonioConstruido_5);
+        map.addLayer(layer_PatrimonioConstruido_5);
+        function pop_EscuelasInspeccionadasLaGuaira_6(feature, layer) {
+            var popupContent = '<table>\
+                    <tr>\
+                        <th scope="row">etiqueta</th>\
+                        <td>' + (feature.properties['etiqueta'] !== null ? autolinker.link(String(feature.properties['etiqueta']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <th scope="row">nombre_edi</th>\
+                        <td>' + (feature.properties['nombre_edi'] !== null ? autolinker.link(String(feature.properties['nombre_edi']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <th scope="row">direccion</th>\
+                        <td>' + (feature.properties['direccion'] !== null ? autolinker.link(String(feature.properties['direccion']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <th scope="row">parroquia</th>\
+                        <td>' + (feature.properties['parroquia'] !== null ? autolinker.link(String(feature.properties['parroquia']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <th scope="row">material</th>\
+                        <td>' + (feature.properties['material'] !== null ? autolinker.link(String(feature.properties['material']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <th scope="row">num_pisos</th>\
+                        <td>' + (feature.properties['num_pisos'] !== null ? autolinker.link(String(feature.properties['num_pisos']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <th scope="row">anio_const</th>\
+                        <td>' + (feature.properties['anio_const'] !== null ? autolinker.link(String(feature.properties['anio_const']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <th scope="row">observacio</th>\
+                        <td>' + (feature.properties['observacio'] !== null ? autolinker.link(String(feature.properties['observacio']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <th scope="row">lat</th>\
+                        <td>' + (feature.properties['lat'] !== null ? autolinker.link(String(feature.properties['lat']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <th scope="row">lng</th>\
+                        <td>' + (feature.properties['lng'] !== null ? autolinker.link(String(feature.properties['lng']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                </table>';
+            var content = removeEmptyRowsFromPopupContent(popupContent, feature);
+			layer.on('popupopen', function(e) {
+				addClassToPopupIfMedia(content, e.popup);
+			});
+			layer.bindPopup(content, { maxHeight: 400 });
+        }
+
+        function style_EscuelasInspeccionadasLaGuaira_6_0(feature) {
+            switch(String(feature.properties['etiqueta'])) {
+                case 'VERDE':
+                    return {
+                pane: 'pane_EscuelasInspeccionadasLaGuaira_6',
+                radius: 4.0,
+                opacity: 1,
+                color: 'rgba(35,35,35,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1,
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(63,230,93,1.0)',
+                interactive: true,
+            }
+                    break;
+                case 'AMARILLO':
+                    return {
+                pane: 'pane_EscuelasInspeccionadasLaGuaira_6',
+                radius: 4.0,
+                opacity: 1,
+                color: 'rgba(35,35,35,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1,
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(251,248,68,1.0)',
+                interactive: true,
+            }
+                    break;
+                case 'ROJO':
+                    return {
+                pane: 'pane_EscuelasInspeccionadasLaGuaira_6',
+                radius: 4.0,
+                opacity: 1,
+                color: 'rgba(35,35,35,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1,
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(255,0,0,1.0)',
+                interactive: true,
+            }
+                    break;
+                case 'NEGRO':
+                    return {
+                pane: 'pane_EscuelasInspeccionadasLaGuaira_6',
+                radius: 4.0,
+                opacity: 1,
+                color: 'rgba(35,35,35,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1,
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(11,1,5,1.0)',
+                interactive: true,
+            }
+                    break;
+            }
+        }
+        map.createPane('pane_EscuelasInspeccionadasLaGuaira_6');
+        map.getPane('pane_EscuelasInspeccionadasLaGuaira_6').style.zIndex = 406;
+        map.getPane('pane_EscuelasInspeccionadasLaGuaira_6').style['mix-blend-mode'] = 'normal';
+        var layer_EscuelasInspeccionadasLaGuaira_6 = new L.geoJson(json_EscuelasInspeccionadasLaGuaira_6, {
+            attribution: '',
+            interactive: true,
+            dataVar: 'json_EscuelasInspeccionadasLaGuaira_6',
+            layerName: 'layer_EscuelasInspeccionadasLaGuaira_6',
+            pane: 'pane_EscuelasInspeccionadasLaGuaira_6',
+            onEachFeature: pop_EscuelasInspeccionadasLaGuaira_6,
+            pointToLayer: function (feature, latlng) {
+                var context = {
+                    feature: feature,
+                    variables: {}
+                };
+                return L.circleMarker(latlng, style_EscuelasInspeccionadasLaGuaira_6_0(feature));
+            },
+        });
+        bounds_group.addLayer(layer_EscuelasInspeccionadasLaGuaira_6);
+        map.addLayer(layer_EscuelasInspeccionadasLaGuaira_6);
+        function pop_Usosdelsuelo_7(feature, layer) {
+            var popupContent = '<table>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['OBJECTID'] !== null ? autolinker.link(String(feature.properties['OBJECTID']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <th scope="row">NOMBRE</th>\
+                        <td>' + (feature.properties['NOMBRE'] !== null ? autolinker.link(String(feature.properties['NOMBRE']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <th scope="row">PARROQUIA</th>\
+                        <td>' + (feature.properties['PARROQUIA'] !== null ? autolinker.link(String(feature.properties['PARROQUIA']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <th scope="row">USO</th>\
+                        <td>' + (feature.properties['USO'] !== null ? autolinker.link(String(feature.properties['USO']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <th scope="row">TIPO</th>\
+                        <td>' + (feature.properties['TIPO'] !== null ? autolinker.link(String(feature.properties['TIPO']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                </table>';
+            var content = removeEmptyRowsFromPopupContent(popupContent, feature);
+			layer.on('popupopen', function(e) {
+				addClassToPopupIfMedia(content, e.popup);
+			});
+			layer.bindPopup(content, { maxHeight: 400 });
+        }
+
+        function style_Usosdelsuelo_7_0(feature) {
+            switch(String(feature.properties['USO'])) {
+                case 'Almacenamiento':
+                    return {
+                pane: 'pane_Usosdelsuelo_7',
+                opacity: 1,
+                color: 'rgba(35,35,35,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1.0, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(171,220,106,1.0)',
+                interactive: true,
+            }
+                    break;
+                case 'Almacenamiento,Servicio':
+                    return {
+                pane: 'pane_Usosdelsuelo_7',
+                opacity: 1,
+                color: 'rgba(35,35,35,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1.0, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(209,235,92,1.0)',
+                interactive: true,
+            }
+                    break;
+                case 'Asistencial':
+                    return {
+                pane: 'pane_Usosdelsuelo_7',
+                opacity: 1,
+                color: 'rgba(35,35,35,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1.0, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(64,61,224,1.0)',
+                interactive: true,
+            }
+                    break;
+                case 'Asistencial,Gubernamental':
+                    return {
+                pane: 'pane_Usosdelsuelo_7',
+                opacity: 1,
+                color: 'rgba(35,35,35,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1.0, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(221,162,120,1.0)',
+                interactive: true,
+            }
+                    break;
+                case 'Asistencial,Seguridad y Defensa':
+                    return {
+                pane: 'pane_Usosdelsuelo_7',
+                opacity: 1,
+                color: 'rgba(35,35,35,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1.0, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(135,33,224,1.0)',
+                interactive: true,
+            }
+                    break;
+                case 'Baños':
+                    return {
+                pane: 'pane_Usosdelsuelo_7',
+                opacity: 1,
+                color: 'rgba(35,35,35,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1.0, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(192,235,74,1.0)',
+                interactive: true,
+            }
+                    break;
+                case 'Cementerio':
+                    return {
+                pane: 'pane_Usosdelsuelo_7',
+                opacity: 1,
+                color: 'rgba(35,35,35,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1.0, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(52,237,203,1.0)',
+                interactive: true,
+            }
+                    break;
+                case 'Comercial':
+                    return {
+                pane: 'pane_Usosdelsuelo_7',
+                opacity: 1,
+                color: 'rgba(35,35,35,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1.0, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(15,218,130,1.0)',
+                interactive: true,
+            }
+                    break;
+                case 'Comercial,Almacenamiento':
+                    return {
+                pane: 'pane_Usosdelsuelo_7',
+                opacity: 1,
+                color: 'rgba(35,35,35,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1.0, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(71,239,225,1.0)',
+                interactive: true,
+            }
+                    break;
+                case 'Comercial,Asistencial':
+                    return {
+                pane: 'pane_Usosdelsuelo_7',
+                opacity: 1,
+                color: 'rgba(35,35,35,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1.0, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(207,37,111,1.0)',
+                interactive: true,
+            }
+                    break;
+                case 'Comercial,Asistencial,Servicio':
+                    return {
+                pane: 'pane_Usosdelsuelo_7',
+                opacity: 1,
+                color: 'rgba(35,35,35,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1.0, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(231,99,191,1.0)',
+                interactive: true,
+            }
+                    break;
+                case 'Comercial,Educativo':
+                    return {
+                pane: 'pane_Usosdelsuelo_7',
+                opacity: 1,
+                color: 'rgba(35,35,35,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1.0, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(204,121,105,1.0)',
+                interactive: true,
+            }
+                    break;
+                case 'Comercial,Religioso':
+                    return {
+                pane: 'pane_Usosdelsuelo_7',
+                opacity: 1,
+                color: 'rgba(35,35,35,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1.0, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(92,122,221,1.0)',
+                interactive: true,
+            }
+                    break;
+                case 'Comercial,Religioso,Vacante':
+                    return {
+                pane: 'pane_Usosdelsuelo_7',
+                opacity: 1,
+                color: 'rgba(35,35,35,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1.0, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(84,71,202,1.0)',
+                interactive: true,
+            }
+                    break;
+                case 'Comercial,Servicio':
+                    return {
+                pane: 'pane_Usosdelsuelo_7',
+                opacity: 1,
+                color: 'rgba(35,35,35,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1.0, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(207,16,67,1.0)',
+                interactive: true,
+            }
+                    break;
+                case 'Comercial,Servicio,Gubernamental':
+                    return {
+                pane: 'pane_Usosdelsuelo_7',
+                opacity: 1,
+                color: 'rgba(35,35,35,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1.0, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(218,93,170,1.0)',
+                interactive: true,
+            }
+                    break;
+                case 'Comercial,Servicio,Religioso':
+                    return {
+                pane: 'pane_Usosdelsuelo_7',
+                opacity: 1,
+                color: 'rgba(35,35,35,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1.0, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(211,17,185,1.0)',
+                interactive: true,
+            }
+                    break;
+                case 'Comercial,Turistico':
+                    return {
+                pane: 'pane_Usosdelsuelo_7',
+                opacity: 1,
+                color: 'rgba(35,35,35,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1.0, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(131,233,153,1.0)',
+                interactive: true,
+            }
+                    break;
+                case 'Comercial,Vacante':
+                    return {
+                pane: 'pane_Usosdelsuelo_7',
+                opacity: 1,
+                color: 'rgba(35,35,35,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1.0, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(206,89,151,1.0)',
+                interactive: true,
+            }
+                    break;
+                case 'Deportivo':
+                    return {
+                pane: 'pane_Usosdelsuelo_7',
+                opacity: 1,
+                color: 'rgba(35,35,35,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1.0, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(230,136,233,1.0)',
+                interactive: true,
+            }
+                    break;
+                case 'Educacional':
+                    return {
+                pane: 'pane_Usosdelsuelo_7',
+                opacity: 1,
+                color: 'rgba(35,35,35,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1.0, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(218,235,69,1.0)',
+                interactive: true,
+            }
+                    break;
+                case 'Educativo':
+                    return {
+                pane: 'pane_Usosdelsuelo_7',
+                opacity: 1,
+                color: 'rgba(35,35,35,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1.0, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(220,222,126,1.0)',
+                interactive: true,
+            }
+                    break;
+                case 'Educativo,Asistencial':
+                    return {
+                pane: 'pane_Usosdelsuelo_7',
+                opacity: 1,
+                color: 'rgba(35,35,35,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1.0, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(47,118,223,1.0)',
+                interactive: true,
+            }
+                    break;
+                case 'Educativo,Servicio':
+                    return {
+                pane: 'pane_Usosdelsuelo_7',
+                opacity: 1,
+                color: 'rgba(35,35,35,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1.0, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(128,211,239,1.0)',
+                interactive: true,
+            }
+                    break;
+                case 'Gubernamental':
+                    return {
+                pane: 'pane_Usosdelsuelo_7',
+                opacity: 1,
+                color: 'rgba(35,35,35,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1.0, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(210,35,201,1.0)',
+                interactive: true,
+            }
+                    break;
+                case 'Gubernamental,Asistencial':
+                    return {
+                pane: 'pane_Usosdelsuelo_7',
+                opacity: 1,
+                color: 'rgba(35,35,35,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1.0, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(104,230,165,1.0)',
+                interactive: true,
+            }
+                    break;
+                case 'Industrial':
+                    return {
+                pane: 'pane_Usosdelsuelo_7',
+                opacity: 1,
+                color: 'rgba(35,35,35,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1.0, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(52,201,69,1.0)',
+                interactive: true,
+            }
+                    break;
+                case 'No Levantado':
+                    return {
+                pane: 'pane_Usosdelsuelo_7',
+                opacity: 1,
+                color: 'rgba(35,35,35,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1.0, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(206,187,82,1.0)',
+                interactive: true,
+            }
+                    break;
+                case 'Organizacional':
+                    return {
+                pane: 'pane_Usosdelsuelo_7',
+                opacity: 1,
+                color: 'rgba(35,35,35,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1.0, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(119,237,16,1.0)',
+                interactive: true,
+            }
+                    break;
+                case 'Recracional':
+                    return {
+                pane: 'pane_Usosdelsuelo_7',
+                opacity: 1,
+                color: 'rgba(35,35,35,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1.0, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(169,91,218,1.0)',
+                interactive: true,
+            }
+                    break;
+                case 'Recreacional':
+                    return {
+                pane: 'pane_Usosdelsuelo_7',
+                opacity: 1,
+                color: 'rgba(35,35,35,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1.0, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(122,136,217,1.0)',
+                interactive: true,
+            }
+                    break;
+                case 'Recreacional,Seguridad y Defensa':
+                    return {
+                pane: 'pane_Usosdelsuelo_7',
+                opacity: 1,
+                color: 'rgba(35,35,35,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1.0, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(224,178,114,1.0)',
+                interactive: true,
+            }
+                    break;
+                case 'Religioso':
+                    return {
+                pane: 'pane_Usosdelsuelo_7',
+                opacity: 1,
+                color: 'rgba(35,35,35,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1.0, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(143,239,116,1.0)',
+                interactive: true,
+            }
+                    break;
+                case 'Religioso,Servicio':
+                    return {
+                pane: 'pane_Usosdelsuelo_7',
+                opacity: 1,
+                color: 'rgba(35,35,35,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1.0, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(69,202,73,1.0)',
+                interactive: true,
+            }
+                    break;
+                case 'Residencial':
+                    return {
+                pane: 'pane_Usosdelsuelo_7',
+                opacity: 1,
+                color: 'rgba(35,35,35,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1.0, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(27,180,211,1.0)',
+                interactive: true,
+            }
+                    break;
+                case 'Residencial Comercial':
+                    return {
+                pane: 'pane_Usosdelsuelo_7',
+                opacity: 1,
+                color: 'rgba(35,35,35,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1.0, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(228,96,98,1.0)',
+                interactive: true,
+            }
+                    break;
+                case 'Residencial turístico':
+                    return {
+                pane: 'pane_Usosdelsuelo_7',
+                opacity: 1,
+                color: 'rgba(35,35,35,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1.0, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(47,216,112,1.0)',
+                interactive: true,
+            }
+                    break;
+                case 'Residencial, Servicio':
+                    return {
+                pane: 'pane_Usosdelsuelo_7',
+                opacity: 1,
+                color: 'rgba(35,35,35,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1.0, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(99,229,229,1.0)',
+                interactive: true,
+            }
+                    break;
+                case 'Residencial,Almacenamiento':
+                    return {
+                pane: 'pane_Usosdelsuelo_7',
+                opacity: 1,
+                color: 'rgba(35,35,35,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1.0, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(46,232,17,1.0)',
+                interactive: true,
+            }
+                    break;
+                case 'Residencial,Asistencial':
+                    return {
+                pane: 'pane_Usosdelsuelo_7',
+                opacity: 1,
+                color: 'rgba(35,35,35,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1.0, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(153,114,201,1.0)',
+                interactive: true,
+            }
+                    break;
+                case 'Residencial,Asistencial,Servicio':
+                    return {
+                pane: 'pane_Usosdelsuelo_7',
+                opacity: 1,
+                color: 'rgba(35,35,35,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1.0, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(204,133,109,1.0)',
+                interactive: true,
+            }
+                    break;
+                case 'Residencial,Comercial':
+                    return {
+                pane: 'pane_Usosdelsuelo_7',
+                opacity: 1,
+                color: 'rgba(35,35,35,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1.0, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(41,93,207,1.0)',
+                interactive: true,
+            }
+                    break;
+                case 'Residencial,Comercial,Asistencial':
+                    return {
+                pane: 'pane_Usosdelsuelo_7',
+                opacity: 1,
+                color: 'rgba(35,35,35,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1.0, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(232,182,133,1.0)',
+                interactive: true,
+            }
+                    break;
+                case 'Residencial,Comercial,Educativo':
+                    return {
+                pane: 'pane_Usosdelsuelo_7',
+                opacity: 1,
+                color: 'rgba(35,35,35,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1.0, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(100,221,25,1.0)',
+                interactive: true,
+            }
+                    break;
+                case 'Residencial,Comercial,Gubernamental':
+                    return {
+                pane: 'pane_Usosdelsuelo_7',
+                opacity: 1,
+                color: 'rgba(35,35,35,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1.0, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(31,43,215,1.0)',
+                interactive: true,
+            }
+                    break;
+                case 'Residencial,Comercial,Servicio':
+                    return {
+                pane: 'pane_Usosdelsuelo_7',
+                opacity: 1,
+                color: 'rgba(35,35,35,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1.0, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(135,91,212,1.0)',
+                interactive: true,
+            }
+                    break;
+                case 'Residencial,Deportivo':
+                    return {
+                pane: 'pane_Usosdelsuelo_7',
+                opacity: 1,
+                color: 'rgba(35,35,35,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1.0, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(220,118,154,1.0)',
+                interactive: true,
+            }
+                    break;
+                case 'Residencial,Educativo':
+                    return {
+                pane: 'pane_Usosdelsuelo_7',
+                opacity: 1,
+                color: 'rgba(35,35,35,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1.0, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(109,209,104,1.0)',
+                interactive: true,
+            }
+                    break;
+                case 'Residencial,Industrial':
+                    return {
+                pane: 'pane_Usosdelsuelo_7',
+                opacity: 1,
+                color: 'rgba(35,35,35,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1.0, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(212,75,230,1.0)',
+                interactive: true,
+            }
+                    break;
+                case 'Residencial,Organizacional':
+                    return {
+                pane: 'pane_Usosdelsuelo_7',
+                opacity: 1,
+                color: 'rgba(35,35,35,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1.0, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(127,234,81,1.0)',
+                interactive: true,
+            }
+                    break;
+                case 'Residencial,Recreacional':
+                    return {
+                pane: 'pane_Usosdelsuelo_7',
+                opacity: 1,
+                color: 'rgba(35,35,35,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1.0, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(17,214,76,1.0)',
+                interactive: true,
+            }
+                    break;
+                case 'Residencial,Religioso':
+                    return {
+                pane: 'pane_Usosdelsuelo_7',
+                opacity: 1,
+                color: 'rgba(35,35,35,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1.0, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(209,34,21,1.0)',
+                interactive: true,
+            }
+                    break;
+                case 'Residencial,Servicio':
+                    return {
+                pane: 'pane_Usosdelsuelo_7',
+                opacity: 1,
+                color: 'rgba(35,35,35,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1.0, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(217,110,194,1.0)',
+                interactive: true,
+            }
+                    break;
+                case 'Residencial,Servicio,Asistencial':
+                    return {
+                pane: 'pane_Usosdelsuelo_7',
+                opacity: 1,
+                color: 'rgba(35,35,35,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1.0, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(176,90,213,1.0)',
+                interactive: true,
+            }
+                    break;
+                case 'Residencial,Servicio,Religioso':
+                    return {
+                pane: 'pane_Usosdelsuelo_7',
+                opacity: 1,
+                color: 'rgba(35,35,35,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1.0, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(126,238,199,1.0)',
+                interactive: true,
+            }
+                    break;
+                case 'Residencial,Vacante':
+                    return {
+                pane: 'pane_Usosdelsuelo_7',
+                opacity: 1,
+                color: 'rgba(35,35,35,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1.0, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(240,188,32,1.0)',
+                interactive: true,
+            }
+                    break;
+                case 'Residente':
+                    return {
+                pane: 'pane_Usosdelsuelo_7',
+                opacity: 1,
+                color: 'rgba(35,35,35,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1.0, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(196,101,222,1.0)',
+                interactive: true,
+            }
+                    break;
+                case 'Seguridad y Defensa':
+                    return {
+                pane: 'pane_Usosdelsuelo_7',
+                opacity: 1,
+                color: 'rgba(35,35,35,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1.0, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(230,223,125,1.0)',
+                interactive: true,
+            }
+                    break;
+                case 'Servicio':
+                    return {
+                pane: 'pane_Usosdelsuelo_7',
+                opacity: 1,
+                color: 'rgba(35,35,35,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1.0, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(102,171,206,1.0)',
+                interactive: true,
+            }
+                    break;
+                case 'Servicio,Gubernamental':
+                    return {
+                pane: 'pane_Usosdelsuelo_7',
+                opacity: 1,
+                color: 'rgba(35,35,35,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1.0, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(111,163,218,1.0)',
+                interactive: true,
+            }
+                    break;
+                case 'Servicio,Socio Cultural':
+                    return {
+                pane: 'pane_Usosdelsuelo_7',
+                opacity: 1,
+                color: 'rgba(35,35,35,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1.0, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(34,200,156,1.0)',
+                interactive: true,
+            }
+                    break;
+                case 'Socio Cultural':
+                    return {
+                pane: 'pane_Usosdelsuelo_7',
+                opacity: 1,
+                color: 'rgba(35,35,35,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1.0, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(229,66,96,1.0)',
+                interactive: true,
+            }
+                    break;
+                case 'Suministro agua':
+                    return {
+                pane: 'pane_Usosdelsuelo_7',
+                opacity: 1,
+                color: 'rgba(35,35,35,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1.0, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(209,170,92,1.0)',
+                interactive: true,
+            }
+                    break;
+                case 'Tanque':
+                    return {
+                pane: 'pane_Usosdelsuelo_7',
+                opacity: 1,
+                color: 'rgba(35,35,35,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1.0, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(146,128,217,1.0)',
+                interactive: true,
+            }
+                    break;
+                case 'Transporte':
+                    return {
+                pane: 'pane_Usosdelsuelo_7',
+                opacity: 1,
+                color: 'rgba(35,35,35,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1.0, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(101,171,221,1.0)',
+                interactive: true,
+            }
+                    break;
+                case 'Turistico':
+                    return {
+                pane: 'pane_Usosdelsuelo_7',
+                opacity: 1,
+                color: 'rgba(35,35,35,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1.0, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(102,195,203,1.0)',
+                interactive: true,
+            }
+                    break;
+                case 'TURISTICO':
+                    return {
+                pane: 'pane_Usosdelsuelo_7',
+                opacity: 1,
+                color: 'rgba(35,35,35,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1.0, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(139,203,21,1.0)',
+                interactive: true,
+            }
+                    break;
+                case 'Turístico':
+                    return {
+                pane: 'pane_Usosdelsuelo_7',
+                opacity: 1,
+                color: 'rgba(35,35,35,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1.0, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(200,96,45,1.0)',
+                interactive: true,
+            }
+                    break;
+                case 'Vacante':
+                    return {
+                pane: 'pane_Usosdelsuelo_7',
+                opacity: 1,
+                color: 'rgba(35,35,35,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1.0, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(238,62,79,1.0)',
+                interactive: true,
+            }
+                    break;
+                default:
+                    return {
+                pane: 'pane_Usosdelsuelo_7',
+                opacity: 1,
+                color: 'rgba(35,35,35,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1.0, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(141,111,219,1.0)',
+                interactive: true,
+            }
+                    break;
+            }
+        }
+        map.createPane('pane_Usosdelsuelo_7');
+        map.getPane('pane_Usosdelsuelo_7').style.zIndex = 407;
+        map.getPane('pane_Usosdelsuelo_7').style['mix-blend-mode'] = 'normal';
+        var layer_Usosdelsuelo_7 = new L.geoJson(json_Usosdelsuelo_7, {
+            attribution: '',
+            interactive: true,
+            dataVar: 'json_Usosdelsuelo_7',
+            layerName: 'layer_Usosdelsuelo_7',
+            pane: 'pane_Usosdelsuelo_7',
+            onEachFeature: pop_Usosdelsuelo_7,
+            style: style_Usosdelsuelo_7_0,
+        });
+        bounds_group.addLayer(layer_Usosdelsuelo_7);
+        map.addLayer(layer_Usosdelsuelo_7);
+        function pop_Ubicaciondelaspresas_8(feature, layer) {
+            var popupContent = '<table>\
+                    <tr>\
+                        <th scope="row">Fecha</th>\
+                        <td>' + (feature.properties['Fecha'] !== null ? autolinker.link(String(feature.properties['Fecha']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <th scope="row">Ubicación</th>\
+                        <td>' + (feature.properties['Ubicación'] !== null ? autolinker.link(String(feature.properties['Ubicación']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <th scope="row">Río o Quebrada</th>\
+                        <td>' + (feature.properties['Río o Quebrada'] !== null ? autolinker.link(String(feature.properties['Río o Quebrada']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <th scope="row">Descripción</th>\
+                        <td>' + (feature.properties['Descripción'] !== null ? autolinker.link(String(feature.properties['Descripción']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <th scope="row">Latitud</th>\
+                        <td>' + (feature.properties['Latitud'] !== null ? autolinker.link(String(feature.properties['Latitud']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <th scope="row">Longitud</th>\
+                        <td>' + (feature.properties['Longitud'] !== null ? autolinker.link(String(feature.properties['Longitud']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <th scope="row">Estado</th>\
+                        <td>' + (feature.properties['Estado'] !== null ? autolinker.link(String(feature.properties['Estado']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <th scope="row">Tipo De presa</th>\
+                        <td>' + (feature.properties['Tipo De presa'] !== null ? autolinker.link(String(feature.properties['Tipo De presa']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <th scope="row">Configuración de presa</th>\
+                        <td>' + (feature.properties['Configuración de presa'] !== null ? autolinker.link(String(feature.properties['Configuración de presa']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <th scope="row">Material Constructivo</th>\
+                        <td class="visible-with-data" id="Material Constructivo">' + (feature.properties['Material Constructivo'] !== null ? autolinker.link(String(feature.properties['Material Constructivo']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <th scope="row">Condición</th>\
+                        <td>' + (feature.properties['Condición'] !== null ? autolinker.link(String(feature.properties['Condición']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <th scope="row">Imagen</th>\
+                        <td>' + (feature.properties['Imagen'] !== null ? '<img src="images/' + String(feature.properties['Imagen']).replace(/[\\/:]/g, '_').trim().replace(/'/g, '\'').replace(/"/g, '&quot;') + '">' : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <th scope="row">Altura</th>\
+                        <td>' + (feature.properties['Altura'] !== null ? autolinker.link(String(feature.properties['Altura']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                </table>';
+            var content = removeEmptyRowsFromPopupContent(popupContent, feature);
+			layer.on('popupopen', function(e) {
+				addClassToPopupIfMedia(content, e.popup);
+			});
+			layer.bindPopup(content, { maxHeight: 400 });
+        }
+
+        function style_Ubicaciondelaspresas_8_0(feature) {
+            switch(String(feature.properties['Tipo De presa'])) {
+                case 'Abierta':
+                    return {
+                pane: 'pane_Ubicaciondelaspresas_8',
+                radius: 4.0,
+                opacity: 1,
+                color: 'rgba(35,35,35,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1,
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(201,92,205,1.0)',
+                interactive: true,
+            }
+                    break;
+                case 'Cerrada':
+                    return {
+                pane: 'pane_Ubicaciondelaspresas_8',
+                radius: 4.0,
+                opacity: 1,
+                color: 'rgba(35,35,35,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1,
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(211,206,48,1.0)',
+                interactive: true,
+            }
+                    break;
+                default:
+                    return {
+                pane: 'pane_Ubicaciondelaspresas_8',
+                radius: 4.0,
+                opacity: 1,
+                color: 'rgba(35,35,35,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1,
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(96,203,199,1.0)',
+                interactive: true,
+            }
+                    break;
+            }
+        }
+        map.createPane('pane_Ubicaciondelaspresas_8');
+        map.getPane('pane_Ubicaciondelaspresas_8').style.zIndex = 408;
+        map.getPane('pane_Ubicaciondelaspresas_8').style['mix-blend-mode'] = 'normal';
+        var layer_Ubicaciondelaspresas_8 = new L.geoJson(json_Ubicaciondelaspresas_8, {
+            attribution: '',
+            interactive: true,
+            dataVar: 'json_Ubicaciondelaspresas_8',
+            layerName: 'layer_Ubicaciondelaspresas_8',
+            pane: 'pane_Ubicaciondelaspresas_8',
+            onEachFeature: pop_Ubicaciondelaspresas_8,
+            pointToLayer: function (feature, latlng) {
+                var context = {
+                    feature: feature,
+                    variables: {}
+                };
+                return L.circleMarker(latlng, style_Ubicaciondelaspresas_8_0(feature));
+            },
+        });
+        bounds_group.addLayer(layer_Ubicaciondelaspresas_8);
+        map.addLayer(layer_Ubicaciondelaspresas_8);
+        function pop_Lmitescuencas_9(feature, layer) {
+            var popupContent = '<table>\
+                    <tr>\
+                        <th scope="row">NOMBRE</th>\
+                        <td>' + (feature.properties['NOMBRE'] !== null ? autolinker.link(String(feature.properties['NOMBRE']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <th scope="row">Shape_Leng</th>\
+                        <td>' + (feature.properties['Shape_Leng'] !== null ? autolinker.link(String(feature.properties['Shape_Leng']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <th scope="row">Shape_Area</th>\
+                        <td>' + (feature.properties['Shape_Area'] !== null ? autolinker.link(String(feature.properties['Shape_Area']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <th scope="row">Area_Ha</th>\
+                        <td>' + (feature.properties['Area_Ha'] !== null ? autolinker.link(String(feature.properties['Area_Ha']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <th scope="row">informe</th>\
+                        <td>' + (feature.properties['informe'] !== null ? autolinker.link(String(feature.properties['informe']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                </table>';
+            var content = removeEmptyRowsFromPopupContent(popupContent, feature);
+			layer.on('popupopen', function(e) {
+				addClassToPopupIfMedia(content, e.popup);
+			});
+			layer.bindPopup(content, { maxHeight: 400 });
+        }
+
+        function style_Lmitescuencas_9_0() {
+            return {
+                pane: 'pane_Lmitescuencas_9',
+                opacity: 1,
+                color: 'rgba(255,158,23,1.0)',
+                dashArray: '',
+                lineCap: 'square',
+                lineJoin: 'bevel',
+                weight: 1.0,
+                fillOpacity: 0,
+                interactive: true,
+            }
+        }
+        map.createPane('pane_Lmitescuencas_9');
+        map.getPane('pane_Lmitescuencas_9').style.zIndex = 409;
+        map.getPane('pane_Lmitescuencas_9').style['mix-blend-mode'] = 'normal';
+        var layer_Lmitescuencas_9 = new L.geoJson(json_Lmitescuencas_9, {
+            attribution: '',
+            interactive: true,
+            dataVar: 'json_Lmitescuencas_9',
+            layerName: 'layer_Lmitescuencas_9',
+            pane: 'pane_Lmitescuencas_9',
+            onEachFeature: pop_Lmitescuencas_9,
+            style: style_Lmitescuencas_9_0,
+        });
+        bounds_group.addLayer(layer_Lmitescuencas_9);
+        map.addLayer(layer_Lmitescuencas_9);
+        function pop_ParroquiasdelestadoLaGuaira_10(feature, layer) {
+            var popupContent = '<table>\
+                    <tr>\
+                        <th scope="row">Nombre</th>\
+                        <td>' + (feature.properties['Nombre'] !== null ? autolinker.link(String(feature.properties['Nombre']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <th scope="row">Area</th>\
+                        <td>' + (feature.properties['Area'] !== null ? autolinker.link(String(feature.properties['Area']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                </table>';
+            var content = removeEmptyRowsFromPopupContent(popupContent, feature);
+			layer.on('popupopen', function(e) {
+				addClassToPopupIfMedia(content, e.popup);
+			});
+			layer.bindPopup(content, { maxHeight: 400 });
+        }
+
+        function style_ParroquiasdelestadoLaGuaira_10_0() {
+            return {
+                pane: 'pane_ParroquiasdelestadoLaGuaira_10',
+                opacity: 1,
+                color: 'rgba(0,0,0,1.0)',
+                dashArray: '',
+                lineCap: 'square',
+                lineJoin: 'bevel',
+                weight: 3.0,
+                fillOpacity: 0,
+                interactive: true,
+            }
+        }
+        map.createPane('pane_ParroquiasdelestadoLaGuaira_10');
+        map.getPane('pane_ParroquiasdelestadoLaGuaira_10').style.zIndex = 410;
+        map.getPane('pane_ParroquiasdelestadoLaGuaira_10').style['mix-blend-mode'] = 'normal';
+        var layer_ParroquiasdelestadoLaGuaira_10 = new L.geoJson(json_ParroquiasdelestadoLaGuaira_10, {
+            attribution: '',
+            interactive: true,
+            dataVar: 'json_ParroquiasdelestadoLaGuaira_10',
+            layerName: 'layer_ParroquiasdelestadoLaGuaira_10',
+            pane: 'pane_ParroquiasdelestadoLaGuaira_10',
+            onEachFeature: pop_ParroquiasdelestadoLaGuaira_10,
+            style: style_ParroquiasdelestadoLaGuaira_10_0,
+        });
+        bounds_group.addLayer(layer_ParroquiasdelestadoLaGuaira_10);
+        map.addLayer(layer_ParroquiasdelestadoLaGuaira_10);
+        var overlaysTree = [
+        {label: '<b>BASE CARTOGRÁFICA Y REFERENCIAL</b>', collapsed: true, selectAllCheckbox: true, children: [
+            {label: '<img src="legend/ParroquiasdelestadoLaGuaira_10.png" /> Parroquias del estado La Guaira', layer: layer_ParroquiasdelestadoLaGuaira_10},]},
+        {label: '<b>HIDROGRAFÍA E INFRAESTRUCTURA HIDRÁULICA</b>', collapsed: true, selectAllCheckbox: true, children: [
+            {label: '<img src="legend/Lmitescuencas_9.png" /> Límites cuencas', layer: layer_Lmitescuencas_9},
+            {label: 'Ubicacion de las presas<br /><table><tr><td style="text-align: center;"><img src="legend/Ubicaciondelaspresas_8_Abierta0.png" /></td><td>Abierta</td></tr><tr><td style="text-align: center;"><img src="legend/Ubicaciondelaspresas_8_Cerrada1.png" /></td><td>Cerrada</td></tr><tr><td style="text-align: center;"><img src="legend/Ubicaciondelaspresas_8_DiquesContradiques2.png" /></td><td>Diques / Contradiques</td></tr></table>', layer: layer_Ubicaciondelaspresas_8},]},
+        {label: '<b>CATASTRO Y USOS DEL SUELO</b>',  selectAllCheckbox: true, children: [
+            {label: 'Usos del suelo<br /><table><tr><td style="text-align: center;"><img src="legend/Usosdelsuelo_7_Almacenamiento0.png" /></td><td>Almacenamiento</td></tr><tr><td style="text-align: center;"><img src="legend/Usosdelsuelo_7_AlmacenamientoServicio1.png" /></td><td>Almacenamiento,Servicio</td></tr><tr><td style="text-align: center;"><img src="legend/Usosdelsuelo_7_Asistencial2.png" /></td><td>Asistencial</td></tr><tr><td style="text-align: center;"><img src="legend/Usosdelsuelo_7_AsistencialGubernamental3.png" /></td><td>Asistencial,Gubernamental</td></tr><tr><td style="text-align: center;"><img src="legend/Usosdelsuelo_7_AsistencialSeguridadyDefensa4.png" /></td><td>Asistencial,Seguridad y Defensa</td></tr><tr><td style="text-align: center;"><img src="legend/Usosdelsuelo_7_Baños5.png" /></td><td>Baños</td></tr><tr><td style="text-align: center;"><img src="legend/Usosdelsuelo_7_Cementerio6.png" /></td><td>Cementerio</td></tr><tr><td style="text-align: center;"><img src="legend/Usosdelsuelo_7_Comercial7.png" /></td><td>Comercial</td></tr><tr><td style="text-align: center;"><img src="legend/Usosdelsuelo_7_ComercialAlmacenamiento8.png" /></td><td>Comercial,Almacenamiento</td></tr><tr><td style="text-align: center;"><img src="legend/Usosdelsuelo_7_ComercialAsistencial9.png" /></td><td>Comercial,Asistencial</td></tr><tr><td style="text-align: center;"><img src="legend/Usosdelsuelo_7_ComercialAsistencialServicio10.png" /></td><td>Comercial,Asistencial,Servicio</td></tr><tr><td style="text-align: center;"><img src="legend/Usosdelsuelo_7_ComercialEducativo11.png" /></td><td>Comercial,Educativo</td></tr><tr><td style="text-align: center;"><img src="legend/Usosdelsuelo_7_ComercialReligioso12.png" /></td><td>Comercial,Religioso</td></tr><tr><td style="text-align: center;"><img src="legend/Usosdelsuelo_7_ComercialReligiosoVacante13.png" /></td><td>Comercial,Religioso,Vacante</td></tr><tr><td style="text-align: center;"><img src="legend/Usosdelsuelo_7_ComercialServicio14.png" /></td><td>Comercial,Servicio</td></tr><tr><td style="text-align: center;"><img src="legend/Usosdelsuelo_7_ComercialServicioGubernamental15.png" /></td><td>Comercial,Servicio,Gubernamental</td></tr><tr><td style="text-align: center;"><img src="legend/Usosdelsuelo_7_ComercialServicioReligioso16.png" /></td><td>Comercial,Servicio,Religioso</td></tr><tr><td style="text-align: center;"><img src="legend/Usosdelsuelo_7_ComercialTuristico17.png" /></td><td>Comercial,Turistico</td></tr><tr><td style="text-align: center;"><img src="legend/Usosdelsuelo_7_ComercialVacante18.png" /></td><td>Comercial,Vacante</td></tr><tr><td style="text-align: center;"><img src="legend/Usosdelsuelo_7_Deportivo19.png" /></td><td>Deportivo</td></tr><tr><td style="text-align: center;"><img src="legend/Usosdelsuelo_7_Educacional20.png" /></td><td>Educacional</td></tr><tr><td style="text-align: center;"><img src="legend/Usosdelsuelo_7_Educativo21.png" /></td><td>Educativo</td></tr><tr><td style="text-align: center;"><img src="legend/Usosdelsuelo_7_EducativoAsistencial22.png" /></td><td>Educativo,Asistencial</td></tr><tr><td style="text-align: center;"><img src="legend/Usosdelsuelo_7_EducativoServicio23.png" /></td><td>Educativo,Servicio</td></tr><tr><td style="text-align: center;"><img src="legend/Usosdelsuelo_7_Gubernamental24.png" /></td><td>Gubernamental</td></tr><tr><td style="text-align: center;"><img src="legend/Usosdelsuelo_7_GubernamentalAsistencial25.png" /></td><td>Gubernamental,Asistencial</td></tr><tr><td style="text-align: center;"><img src="legend/Usosdelsuelo_7_Industrial26.png" /></td><td>Industrial</td></tr><tr><td style="text-align: center;"><img src="legend/Usosdelsuelo_7_NoLevantado27.png" /></td><td>No Levantado</td></tr><tr><td style="text-align: center;"><img src="legend/Usosdelsuelo_7_Organizacional28.png" /></td><td>Organizacional</td></tr><tr><td style="text-align: center;"><img src="legend/Usosdelsuelo_7_Recracional29.png" /></td><td>Recracional</td></tr><tr><td style="text-align: center;"><img src="legend/Usosdelsuelo_7_Recreacional30.png" /></td><td>Recreacional</td></tr><tr><td style="text-align: center;"><img src="legend/Usosdelsuelo_7_RecreacionalSeguridadyDefensa31.png" /></td><td>Recreacional,Seguridad y Defensa</td></tr><tr><td style="text-align: center;"><img src="legend/Usosdelsuelo_7_Religioso32.png" /></td><td>Religioso</td></tr><tr><td style="text-align: center;"><img src="legend/Usosdelsuelo_7_ReligiosoServicio33.png" /></td><td>Religioso,Servicio</td></tr><tr><td style="text-align: center;"><img src="legend/Usosdelsuelo_7_Residencial34.png" /></td><td>Residencial</td></tr><tr><td style="text-align: center;"><img src="legend/Usosdelsuelo_7_ResidencialComercial35.png" /></td><td>Residencial Comercial</td></tr><tr><td style="text-align: center;"><img src="legend/Usosdelsuelo_7_Residencialturístico36.png" /></td><td>Residencial turístico</td></tr><tr><td style="text-align: center;"><img src="legend/Usosdelsuelo_7_ResidencialServicio37.png" /></td><td>Residencial, Servicio</td></tr><tr><td style="text-align: center;"><img src="legend/Usosdelsuelo_7_ResidencialAlmacenamiento38.png" /></td><td>Residencial,Almacenamiento</td></tr><tr><td style="text-align: center;"><img src="legend/Usosdelsuelo_7_ResidencialAsistencial39.png" /></td><td>Residencial,Asistencial</td></tr><tr><td style="text-align: center;"><img src="legend/Usosdelsuelo_7_ResidencialAsistencialServicio40.png" /></td><td>Residencial,Asistencial,Servicio</td></tr><tr><td style="text-align: center;"><img src="legend/Usosdelsuelo_7_ResidencialComercial41.png" /></td><td>Residencial,Comercial</td></tr><tr><td style="text-align: center;"><img src="legend/Usosdelsuelo_7_ResidencialComercialAsistencial42.png" /></td><td>Residencial,Comercial,Asistencial</td></tr><tr><td style="text-align: center;"><img src="legend/Usosdelsuelo_7_ResidencialComercialEducativo43.png" /></td><td>Residencial,Comercial,Educativo</td></tr><tr><td style="text-align: center;"><img src="legend/Usosdelsuelo_7_ResidencialComercialGubernamental44.png" /></td><td>Residencial,Comercial,Gubernamental</td></tr><tr><td style="text-align: center;"><img src="legend/Usosdelsuelo_7_ResidencialComercialServicio45.png" /></td><td>Residencial,Comercial,Servicio</td></tr><tr><td style="text-align: center;"><img src="legend/Usosdelsuelo_7_ResidencialDeportivo46.png" /></td><td>Residencial,Deportivo</td></tr><tr><td style="text-align: center;"><img src="legend/Usosdelsuelo_7_ResidencialEducativo47.png" /></td><td>Residencial,Educativo</td></tr><tr><td style="text-align: center;"><img src="legend/Usosdelsuelo_7_ResidencialIndustrial48.png" /></td><td>Residencial,Industrial</td></tr><tr><td style="text-align: center;"><img src="legend/Usosdelsuelo_7_ResidencialOrganizacional49.png" /></td><td>Residencial,Organizacional</td></tr><tr><td style="text-align: center;"><img src="legend/Usosdelsuelo_7_ResidencialRecreacional50.png" /></td><td>Residencial,Recreacional</td></tr><tr><td style="text-align: center;"><img src="legend/Usosdelsuelo_7_ResidencialReligioso51.png" /></td><td>Residencial,Religioso</td></tr><tr><td style="text-align: center;"><img src="legend/Usosdelsuelo_7_ResidencialServicio52.png" /></td><td>Residencial,Servicio</td></tr><tr><td style="text-align: center;"><img src="legend/Usosdelsuelo_7_ResidencialServicioAsistencial53.png" /></td><td>Residencial,Servicio,Asistencial</td></tr><tr><td style="text-align: center;"><img src="legend/Usosdelsuelo_7_ResidencialServicioReligioso54.png" /></td><td>Residencial,Servicio,Religioso</td></tr><tr><td style="text-align: center;"><img src="legend/Usosdelsuelo_7_ResidencialVacante55.png" /></td><td>Residencial,Vacante</td></tr><tr><td style="text-align: center;"><img src="legend/Usosdelsuelo_7_Residente56.png" /></td><td>Residente</td></tr><tr><td style="text-align: center;"><img src="legend/Usosdelsuelo_7_SeguridadyDefensa57.png" /></td><td>Seguridad y Defensa</td></tr><tr><td style="text-align: center;"><img src="legend/Usosdelsuelo_7_Servicio58.png" /></td><td>Servicio</td></tr><tr><td style="text-align: center;"><img src="legend/Usosdelsuelo_7_ServicioGubernamental59.png" /></td><td>Servicio,Gubernamental</td></tr><tr><td style="text-align: center;"><img src="legend/Usosdelsuelo_7_ServicioSocioCultural60.png" /></td><td>Servicio,Socio Cultural</td></tr><tr><td style="text-align: center;"><img src="legend/Usosdelsuelo_7_SocioCultural61.png" /></td><td>Socio Cultural</td></tr><tr><td style="text-align: center;"><img src="legend/Usosdelsuelo_7_Suministroagua62.png" /></td><td>Suministro agua</td></tr><tr><td style="text-align: center;"><img src="legend/Usosdelsuelo_7_Tanque63.png" /></td><td>Tanque</td></tr><tr><td style="text-align: center;"><img src="legend/Usosdelsuelo_7_Transporte64.png" /></td><td>Transporte</td></tr><tr><td style="text-align: center;"><img src="legend/Usosdelsuelo_7_Turistico65.png" /></td><td>Turistico</td></tr><tr><td style="text-align: center;"><img src="legend/Usosdelsuelo_7_TURISTICO66.png" /></td><td>TURISTICO</td></tr><tr><td style="text-align: center;"><img src="legend/Usosdelsuelo_7_Turístico67.png" /></td><td>Turístico</td></tr><tr><td style="text-align: center;"><img src="legend/Usosdelsuelo_7_Vacante68.png" /></td><td>Vacante</td></tr><tr><td style="text-align: center;"><img src="legend/Usosdelsuelo_7_69.png" /></td><td></td></tr></table>', layer: layer_Usosdelsuelo_7},]},
+        {label: '<b>VULNERABILIDAD E INFRAESTRUCTURA</b>', collapsed: true, selectAllCheckbox: true, children: [
+            {label: 'Escuelas Inspeccionadas - La Guaira<br /><table><tr><td style="text-align: center;"><img src="legend/EscuelasInspeccionadasLaGuaira_6_SINOPOCODAÑOHABITABLE0.png" /></td><td>SIN O POCO DAÑO/HABITABLE</td></tr><tr><td style="text-align: center;"><img src="legend/EscuelasInspeccionadasLaGuaira_6_DAÑOMODERADOACCESORESTRINGIDO1.png" /></td><td>DAÑO MODERADO/ACCESO RESTRINGIDO</td></tr><tr><td style="text-align: center;"><img src="legend/EscuelasInspeccionadasLaGuaira_6_DAÑOSEVEROINHABITABLE2.png" /></td><td>DAÑO SEVERO/ INHABITABLE</td></tr><tr><td style="text-align: center;"><img src="legend/EscuelasInspeccionadasLaGuaira_6_COLAPSADO3.png" /></td><td>COLAPSADO</td></tr></table>', layer: layer_EscuelasInspeccionadasLaGuaira_6},
+            {label: '<img src="legend/PatrimonioConstruido_5.png" /> Patrimonio Construido', layer: layer_PatrimonioConstruido_5},]},
+        {label: '<b>AMENAZAS Y SUSCEPTIBILIDAD</b>', collapsed: true, selectAllCheckbox: true, children: [
+            {label: 'Intensidades máximas estimadas<br /><table><tr><td style="text-align: center;"><img src="legend/Intensidadesmximasestimadas_4_VII0.png" /></td><td>VII</td></tr><tr><td style="text-align: center;"><img src="legend/Intensidadesmximasestimadas_4_VIII1.png" /></td><td>VIII</td></tr><tr><td style="text-align: center;"><img src="legend/Intensidadesmximasestimadas_4_IX2.png" /></td><td>IX</td></tr></table>', layer: layer_Intensidadesmximasestimadas_4},
+            {label: 'Susceptibilidad a flujos torrenciales<br /><table><tr><td style="text-align: center;"><img src="legend/Susceptibilidadaflujostorrenciales_3_Baja0.png" /></td><td>Baja</td></tr><tr><td style="text-align: center;"><img src="legend/Susceptibilidadaflujostorrenciales_3_Media1.png" /></td><td>Media</td></tr><tr><td style="text-align: center;"><img src="legend/Susceptibilidadaflujostorrenciales_3_Alta2.png" /></td><td>Alta</td></tr></table>', layer: layer_Susceptibilidadaflujostorrenciales_3},
+            {label: 'Susceptibilidad a movimientos de masa <br /><table><tr><td style="text-align: center;"><img src="legend/Susceptibilidadamovimientosdemasa_2_Baja0.png" /></td><td>Baja</td></tr><tr><td style="text-align: center;"><img src="legend/Susceptibilidadamovimientosdemasa_2_Media1.png" /></td><td>Media</td></tr><tr><td style="text-align: center;"><img src="legend/Susceptibilidadamovimientosdemasa_2_Alta2.png" /></td><td>Alta</td></tr></table>', layer: layer_Susceptibilidadamovimientosdemasa_2},]},
+        {label: '<b>GEOLOGÍA Y LITOLOGÍA</b>', collapsed: true, selectAllCheckbox: true, children: [
+            {label: 'Formaciones geológicas<br /><table><tr><td style="text-align: center;"><img src="legend/Formacionesgeolgicas_1_Aluvión0.png" /></td><td>Aluvión</td></tr><tr><td style="text-align: center;"><img src="legend/Formacionesgeolgicas_1_Aluviónfluvialantiguo1.png" /></td><td>Aluvión fluvial antiguo</td></tr><tr><td style="text-align: center;"><img src="legend/Formacionesgeolgicas_1_AnfibolitadeNirgua2.png" /></td><td>Anfibolita de Nirgua</td></tr><tr><td style="text-align: center;"><img src="legend/Formacionesgeolgicas_1_AsociaciónMetamórficaAvila3.png" /></td><td>Asociación Metamórfica Avila</td></tr><tr><td style="text-align: center;"><img src="legend/Formacionesgeolgicas_1_AugengneisdePeñadeMora4.png" /></td><td>Augengneis de Peña de Mora</td></tr><tr><td style="text-align: center;"><img src="legend/Formacionesgeolgicas_1_ComplejoSanJulián5.png" /></td><td>Complejo San Julián</td></tr><tr><td style="text-align: center;"><img src="legend/Formacionesgeolgicas_1_EsquistosdeLasBrisas6.png" /></td><td>Esquistos de Las Brisas</td></tr><tr><td style="text-align: center;"><img src="legend/Formacionesgeolgicas_1_EsquistosdeLasMercedes7.png" /></td><td>Esquistos de Las Mercedes</td></tr><tr><td style="text-align: center;"><img src="legend/Formacionesgeolgicas_1_EsquistosdeTacagua8.png" /></td><td>Esquistos de Tacagua</td></tr><tr><td style="text-align: center;"><img src="legend/Formacionesgeolgicas_1_FormaciónGuatire9.png" /></td><td>Formación Guatire</td></tr><tr><td style="text-align: center;"><img src="legend/Formacionesgeolgicas_1_FormaciónLaPlayita10.png" /></td><td>Formación La Playita</td></tr><tr><td style="text-align: center;"><img src="legend/Formacionesgeolgicas_1_FormaciónLaSabana11.png" /></td><td>Formación La Sabana</td></tr><tr><td style="text-align: center;"><img src="legend/Formacionesgeolgicas_1_GneisdelaColoniaTovar12.png" /></td><td>Gneis de la Colonia Tovar</td></tr><tr><td style="text-align: center;"><img src="legend/Formacionesgeolgicas_1_GrupoCaboBlanco13.png" /></td><td>Grupo Cabo Blanco</td></tr><tr><td style="text-align: center;"><img src="legend/Formacionesgeolgicas_1_MármoldeAntímano14.png" /></td><td>Mármol de Antímano</td></tr><tr><td style="text-align: center;"><img src="legend/Formacionesgeolgicas_1_MármoldeLosColorados15.png" /></td><td>Mármol de Los Colorados</td></tr><tr><td style="text-align: center;"><img src="legend/Formacionesgeolgicas_1_MármoldeZenda16.png" /></td><td>Mármol de Zenda</td></tr><tr><td style="text-align: center;"><img src="legend/Formacionesgeolgicas_1_MetaDioritadeTodasana17.png" /></td><td>Meta-Diorita de Todasana</td></tr><tr><td style="text-align: center;"><img src="legend/Formacionesgeolgicas_1_MetaGranitodeNaiguatá18.png" /></td><td>Meta-Granito de Naiguatá</td></tr><tr><td style="text-align: center;"><img src="legend/Formacionesgeolgicas_1_MetaIgneasdeTócome19.png" /></td><td>Meta-Igneas de Tócome</td></tr><tr><td style="text-align: center;"><img src="legend/Formacionesgeolgicas_1_MetaTonalitadeCaruao20.png" /></td><td>Meta-Tonalita de Caruao</td></tr><tr><td style="text-align: center;"><img src="legend/Formacionesgeolgicas_1_Metagranito21.png" /></td><td>Metagranito</td></tr><tr><td style="text-align: center;"><img src="legend/Formacionesgeolgicas_1_Serpentinita22.png" /></td><td>Serpentinita</td></tr><tr><td style="text-align: center;"><img src="legend/Formacionesgeolgicas_1_SuperAsociaciónMetamórficadelaCordilleradelaCosta23.png" /></td><td>Super Asociación Metamórfica de la Cordillera de la Costa</td></tr><tr><td style="text-align: center;"><img src="legend/Formacionesgeolgicas_1_Terrazas24.png" /></td><td>Terrazas</td></tr><tr><td style="text-align: center;"><img src="legend/Formacionesgeolgicas_1_UnidadFeldespática25.png" /></td><td>Unidad Feldespática</td></tr></table>', layer: layer_Formacionesgeolgicas_1},]},
+            {label: "SRI TOPO", layer: layer_SRITOPO_0, radioGroup: 'bm' },]
+        var lay = L.control.layers.tree(null, overlaysTree,{
+            //namedToggle: true,
+            //selectorBack: false,
+            //closedSymbol: '&#8862; &#x1f5c0;',
+            //openedSymbol: '&#8863; &#x1f5c1;',
+            //collapseAll: 'Collapse all',
+            //expandAll: 'Expand all',
+            collapsed: true,
+        });
+        lay.addTo(map);
+        setBounds();
+        </script>        
+    </body>
+</html>
